@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -20,7 +20,6 @@ import { STAGE1_FILES, STAGE1_MODULES, STAGE_ROADMAP } from './data/stage1Files'
 import {
   AutomationExecution,
   AutomationProfile,
-  AutomationStatus,
   IntervalUnit,
   MacroFlowTab,
   RuntimeAutomationState,
