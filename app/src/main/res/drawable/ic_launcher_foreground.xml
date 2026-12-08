@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Scaled inside 24..84dp safe zone for clean display across circle/squircle/teardrop masks -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.92"
+        android:scaleY="0.92">
+
+        <!-- Keyboard Tray Base -->
+        <path
+            android:fillColor="#081326"
+            android:pathData="M21,49 L85,49 C87.5,49 89,51 89,53.5 L89,67.5 C89,70 87.2,71.8 84.5,71.8 L22.5,71.8 C19.8,71.8 18,70 18,67.5 L18,53.5 C18,51 19.2,49 21,49 Z"
+            android:strokeColor="#2563EB"
+            android:strokeWidth="0.9" />
+
+        <!-- Left Keyboard Keycaps -->
+        <path
+            android:fillColor="#162542"
+            android:pathData="M21.5,51.5 h7.5 v6.5 h-7.5 z M30.8,51.5 h7.5 v6.5 h-7.5 z M20.5,59.8 h8.5 v8 h-8.5 z M30.8,59.8 h8 v8 h-8 z"
+            android:strokeColor="#38BDF8"
+            android:strokeAlpha="0.45"
+            android:strokeWidth="0.6" />
+
+        <!-- Right Keyboard Keycaps -->
+        <path
+            android:fillColor="#162542"
+            android:pathData="M69,51.5 h7.5 v6.5 h-7.5 z M78,51.5 h7.5 v6.5 h-7.5 z M69,59.8 h7.5 v8 h-7.5 z M78,59.8 h8.2 v8 h-8.2 z"
+            android:strokeColor="#38BDF8"
+            android:strokeAlpha="0.45"
+            android:strokeWidth="0.6" />
+
+        <!-- Bottom Spacebar Silhouette -->
+        <path
+            android:fillColor="#12203A"
+            android:pathData="M41,66.2 h26 v3.8 h-26 z"
+            android:strokeColor="#2563EB"
+            android:strokeAlpha="0.55"
+            android:strokeWidth="0.5" />
+
+        <!-- Three Cyan Speed Streaks (Left of Central M Keycap) -->
+        <path
+            android:fillColor="#22D3EE"
+            android:pathData="M24,39.5 L39,39.5 A1.1,1.1 0 0,1 39,41.7 L24,41.7 A1.1,1.1 0 0,1 24,39.5 Z" />
+        <path
+            android:fillColor="#38BDF8"
+            android:pathData="M21,43.5 L38,43.5 A1.1,1.1 0 0,1 38,45.7 L21,45.7 A1.1,1.1 0 0,1 21,43.5 Z" />
+        <path
+            android:fillColor="#00E5FF"
+            android:pathData="M26,47.5 L37.5,47.5 A1.0,1.0 0 0,1 37.5,49.5 L26,49.5 A1.0,1.0 0 0,1 26,47.5 Z" />
+
+        <!-- Sweeping Cyan-to-Electric-Blue Circular Flow Arrow (Top-Right to Bottom) -->
+        <path
+            android:pathData="M48,38.5 C54,28.5 70,27 77,34.5 L72.5,35.5 L83.5,43.5 L84.8,31.2 L80.8,32.7 C72.5,23.5 52,25.5 47,37.8 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endX="84"
+                    android:endY="42"
+                    android:startX="48"
+                    android:startY="27"
+                    android:type="linear">
+                    <item android:color="#38BDF8" android:offset="0.0" />
+                    <item android:color="#00E5FF" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <path
+            android:pathData="M81,46.5 C86.5,58 76,73.5 52,74.5 C40,75 31,72.5 24,69.5 C32,74.8 43,78 56,77.2 C80,75.8 90.5,59 83.2,45.5 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endX="25"
+                    android:endY="74"
+                    android:startX="85"
+                    android:startY="46"
+                    android:type="linear">
+                    <item android:color="#00E5FF" android:offset="0.0" />
+                    <item android:color="#2563EB" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Elevated Central Rounded-Square M Keycap (3D Shadow/Bevel + Top Cap) -->
+        <group
+            android:pivotX="54"
+            android:pivotY="51"
+            android:rotation="-5">
+            <!-- Keycap Base Bevel -->
+            <path
+                android:fillColor="#091326"
+                android:pathData="M41.5,39.5 L66.5,39.5 C68.5,39.5 70,41 70,43 L70,63.5 C70,65.5 68.5,67 66.5,67 L41.5,67 C39.5,67 38,65.5 38,63.5 L38,43 C38,41 39.5,39.5 41.5,39.5 Z"
+                android:strokeColor="#2563EB"
+                android:strokeWidth="0.9" />
+            <!-- Keycap Top Face -->
+            <path
+                android:pathData="M42.2,37.8 L65.8,37.8 C67.5,37.8 68.8,39.1 68.8,40.8 L68.8,60.2 C68.8,61.9 67.5,63.2 65.8,63.2 L42.2,63.2 C40.5,63.2 39.2,61.9 39.2,60.2 L39.2,40.8 C39.2,39.1 40.5,37.8 42.2,37.8 Z"
+                android:strokeColor="#67E8F9"
+                android:strokeWidth="1.0">
+                <aapt:attr name="android:fillColor">
+                    <gradient
+                        android:endX="54"
+                        android:endY="63"
+                        android:startX="54"
+                        android:startY="38"
+                        android:type="linear">
+                        <item android:color="#1E3563" android:offset="0.0" />
+                        <item android:color="#0F1C38" android:offset="1.0" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+            <!-- Crisp Bold White M Symbol Centered on Keycap -->
+            <path
+                android:fillColor="#FFFFFF"
+                android:pathData="M44.5,57.5 L47.2,43.5 L50.8,43.5 L54,52.2 L57.2,43.5 L60.8,43.5 L63.5,57.5 L59.9,57.5 L58.3,48.9 L55.1,57.5 L52.9,57.5 L49.7,48.9 L48.1,57.5 Z" />
+        </group>
+
+    </group>
+</vector>

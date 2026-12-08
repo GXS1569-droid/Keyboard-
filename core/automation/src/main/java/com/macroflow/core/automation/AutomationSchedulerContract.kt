@@ -11,4 +11,6 @@ interface AutomationSchedulerContract {
     suspend fun resumeAutomation()
     suspend fun stopAutomation(isEmergency: Boolean = false)
     suspend fun recoverState(): RecoveryDecision
+    suspend fun confirmRecoveryAndResume(): Boolean = false
+    suspend fun dismissRecoveryAndReset() {}
 }

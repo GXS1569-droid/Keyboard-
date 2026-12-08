@@ -1,18 +1,13 @@
 package com.macroflow.app.ui.navigation
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import android.content.Context
+import android.view.inputmethod.InputMethodManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Dashboard
@@ -20,20 +15,14 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -41,6 +30,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,21 +50,26 @@ import com.macroflow.app.ui.automations.AutomationsScreen
 import com.macroflow.app.ui.automations.AutomationsViewModel
 import com.macroflow.app.ui.dashboard.DashboardScreen
 import com.macroflow.app.ui.dashboard.DashboardViewModel
-import com.macroflow.app.ui.dashboard.HistoryRowCard
+import com.macroflow.app.ui.history.HistoryScreen
+import com.macroflow.app.ui.keyboard.KeyboardScreen
+import com.macroflow.app.ui.keyboard.KeyboardViewModel
+import com.macroflow.app.ui.settings.SettingsScreen
 import com.macroflow.app.ui.theme.AmberWarning
+import com.macroflow.app.ui.theme.CrimsonEmergency
 import com.macroflow.app.ui.theme.EmeraldNominal
-import com.macroflow.app.ui.theme.ObsidianBackground
-import com.macroflow.app.ui.theme.SlateOutline
-import com.macroflow.app.ui.theme.SlateSurface
-import com.macroflow.app.ui.theme.TextSecondary
-import com.macroflow.core.model.AutomationExecution
+import com.macroflow.app.ui.theme.LocalMacroFlowStyle
+import com.macroflow.core.automation.HistoryLogExporter
+import com.macroflow.core.model.AppCustomizationSettings
 import com.macroflow.core.model.AutomationStatus
+import com.macroflow.core.model.KeyboardCustomizationSettings
 import com.macroflow.core.model.MacroFlowDestination
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MacroFlowAppShell(
     appContainer: AppContainer,
+    appSettings: AppCustomizationSettings,
     onRequestNotificationPermission: () -> Unit
 ) {
     val navController = rememberNavController()
@@ -94,12 +89,43 @@ fun MacroFlowAppShell(
             systemInspector = appContainer.systemInspector
         )
     )
+    val keyboardViewModel: KeyboardViewModel = viewModel(
+        factory = KeyboardViewModel.provideFactory(
+            keyboardRepository = appContainer.keyboardRepository,
+            automationRepository = appContainer.automationRepository
+        )
+    )
 
     val dashboardState by dashboardViewModel.uiState.collectAsStateWithLifecycle()
     val automationsState by automationsViewModel.uiState.collectAsStateWithLifecycle()
+    val keyboardState by keyboardViewModel.uiState.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val style = LocalMacroFlowStyle.current
     val lifecycleOwner = LocalLifecycleOwner.current
+
+    var pendingExportContent by remember { mutableStateOf<String?>(null) }
+    var exportStatusMessage by remember { mutableStateOf<String?>(null) }
+
+    val exportDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("*/*")
+    ) { uri ->
+        val content = pendingExportContent
+        pendingExportContent = null
+        if (uri != null && content != null) {
+            val writeResult = runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { stream ->
+                    stream.write(content.toByteArray(Charsets.UTF_8))
+                }
+            }
+            exportStatusMessage = if (writeResult.isSuccess) {
+                "Execution logs exported cleanly."
+            } else {
+                "Export failed: ${writeResult.exceptionOrNull()?.localizedMessage ?: "I/O error"}"
+            }
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -117,11 +143,12 @@ fun MacroFlowAppShell(
     val statusColor = when (dashboardState.runtimeState.status) {
         AutomationStatus.RUNNING -> EmeraldNominal
         AutomationStatus.PAUSED -> AmberWarning
-        else -> TextSecondary
+        AutomationStatus.ERROR -> CrimsonEmergency
+        else -> style.secondaryTextColor
     }
 
     Scaffold(
-        containerColor = ObsidianBackground,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {
@@ -159,13 +186,13 @@ fun MacroFlowAppShell(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = SlateSurface,
+                    containerColor = MaterialTheme.colorScheme.surface,
                     titleContentColor = MaterialTheme.colorScheme.onSurface
                 )
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = SlateSurface) {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 MacroFlowDestination.entries.forEach { destination ->
                     val icon = when (destination) {
                         MacroFlowDestination.DASHBOARD -> Icons.Outlined.Dashboard
@@ -207,6 +234,8 @@ fun MacroFlowAppShell(
                     onResumeClick = dashboardViewModel::resumeAutomation,
                     onStopClick = dashboardViewModel::stopAutomation,
                     onEmergencyStopClick = dashboardViewModel::emergencyStop,
+                    onConfirmRecoveryResume = dashboardViewModel::confirmRecoveryResume,
+                    onDismissRecoveryReset = dashboardViewModel::dismissRecoveryReset,
                     onDismissError = dashboardViewModel::dismissError,
                     onOpenAccessibilitySettings = {
                         context.startActivity(appContainer.systemInspector.openAccessibilitySettingsIntent())
@@ -243,171 +272,86 @@ fun MacroFlowAppShell(
             }
 
             composable(MacroFlowDestination.KEYBOARD.route) {
-                StageScopeScreen(
-                    title = "MacroFlow Keyboard",
-                    stageLabel = "Scheduled for Stage 6 (:core:keyboard)",
-                    summary = "Dedicated InputMethodService module supporting standard typing, custom macro keys, saved shortcuts, Enter/Tab/Esc/Ctrl/Alt, and arrow keys. Current IME enabled status: ${if (dashboardState.permissionSnapshot.isCustomKeyboardEnabled) "Enabled" else "Not Enabled"}."
+                KeyboardScreen(
+                    uiState = keyboardState,
+                    permissionSnapshot = dashboardState.permissionSnapshot,
+                    onOpenImeSettings = {
+                        context.startActivity(appContainer.systemInspector.openInputMethodSettingsIntent())
+                    },
+                    onShowImePicker = {
+                        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                        imm?.showInputMethodPicker()
+                    },
+                    onUpdateScratchpad = keyboardViewModel::updateScratchpad,
+                    onSelectCollection = keyboardViewModel::selectCollection,
+                    onOpenCreateCollection = keyboardViewModel::openCreateCollectionDialog,
+                    onOpenRenameCollection = keyboardViewModel::openRenameCollectionDialog,
+                    onDeleteActiveCollection = keyboardViewModel::deleteActiveCollection,
+                    onRestoreDefaults = keyboardViewModel::restoreDefaultCollections,
+                    onCreateMacro = keyboardViewModel::startCreateMacro,
+                    onEditMacro = keyboardViewModel::startEditMacro,
+                    onDeleteMacro = keyboardViewModel::deleteMacro,
+                    onMoveMacro = keyboardViewModel::moveMacro,
+                    onUpdateMacroDraft = keyboardViewModel::updateMacroDraft,
+                    onSaveMacroDraft = keyboardViewModel::saveMacroDraft,
+                    onCancelMacroDraft = keyboardViewModel::cancelMacroEditor,
+                    onDismissCollectionDialogs = keyboardViewModel::dismissCollectionDialogs,
+                    onCreateCollection = keyboardViewModel::createCollection,
+                    onRenameCollection = keyboardViewModel::renameActiveCollection,
+                    onSetHeightPercent = keyboardViewModel::setHeightPercent,
+                    onSetKeySizeScale = keyboardViewModel::setKeySizeScale,
+                    onSetKeySpacingDp = keyboardViewModel::setKeySpacingDp,
+                    onSetKeyCornerRadiusDp = keyboardViewModel::setKeyCornerRadiusDp,
+                    onSetThemeMode = keyboardViewModel::setKeyboardTheme,
+                    onSetShowMacroToolbar = keyboardViewModel::setShowMacroToolbar,
+                    onSetHapticFeedback = keyboardViewModel::setHapticFeedback,
+                    onSetSoundFeedback = keyboardViewModel::setSoundFeedback
                 )
             }
 
             composable(MacroFlowDestination.HISTORY.route) {
                 HistoryScreen(
                     history = dashboardState.allHistory,
+                    profiles = dashboardState.profiles,
+                    retentionLimit = dashboardState.historyRetentionLimit,
+                    exportStatusMessage = exportStatusMessage,
+                    onSetRetentionLimit = dashboardViewModel::setHistoryRetentionLimit,
+                    onExportCsv = { entries ->
+                        pendingExportContent = HistoryLogExporter.toCsv(entries)
+                        exportDocumentLauncher.launch("macroflow-history.csv")
+                    },
+                    onExportText = { entries ->
+                        pendingExportContent = HistoryLogExporter.toPlainText(entries)
+                        exportDocumentLauncher.launch("macroflow-history.txt")
+                    },
                     onClearHistory = dashboardViewModel::clearHistory
                 )
             }
 
             composable(MacroFlowDestination.SETTINGS.route) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = "System Permissions & Safety",
-                        style = MaterialTheme.typography.headlineMedium
-                    )
-                    Text(
-                        text = "Android requires explicit manual user consent in System Settings for Accessibility automation and Input Method keyboards.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            context.startActivity(appContainer.systemInspector.openAccessibilitySettingsIntent())
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Open Android Accessibility Settings")
+                SettingsScreen(
+                    appSettings = appSettings,
+                    keyboardSettings = keyboardState.settings,
+                    onUpdateAppSettings = { transform ->
+                        scope.launch {
+                            appContainer.uiPreferencesRepository.updateAppSettings(transform)
+                        }
+                    },
+                    onUpdateKeyboardSettings = { transform: (KeyboardCustomizationSettings) -> KeyboardCustomizationSettings ->
+                        scope.launch {
+                            appContainer.keyboardRepository.updateSettings(transform)
+                        }
+                    },
+                    onOpenAccessibilitySettings = {
+                        context.startActivity(appContainer.systemInspector.openAccessibilitySettingsIntent())
+                    },
+                    onOpenInputMethodSettings = {
+                        context.startActivity(appContainer.systemInspector.openInputMethodSettingsIntent())
+                    },
+                    onOpenNotificationSettings = onRequestNotificationPermission,
+                    onOpenAppDetailsSettings = {
+                        context.startActivity(appContainer.systemInspector.openApplicationDetailsIntent())
                     }
-                    OutlinedButton(
-                        onClick = {
-                            context.startActivity(appContainer.systemInspector.openInputMethodSettingsIntent())
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Open Android Keyboard & IME Settings")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            context.startActivity(appContainer.systemInspector.openApplicationDetailsIntent())
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Open App Info & Battery Settings")
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HistoryScreen(
-    history: List<AutomationExecution>,
-    onClearHistory: () -> Unit
-) {
-    var showClearConfirm by remember { mutableStateOf(false) }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Execution History",
-                    style = MaterialTheme.typography.headlineMedium
-                )
-                if (history.isNotEmpty()) {
-                    TextButton(onClick = { showClearConfirm = true }) {
-                        Text("Clear")
-                    }
-                }
-            }
-        }
-
-        if (history.isEmpty()) {
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = SlateSurface),
-                    border = BorderStroke(1.dp, SlateOutline)
-                ) {
-                    Text(
-                        text = "No execution history recorded yet.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
-                        modifier = Modifier.padding(16.dp)
-                    )
-                }
-            }
-        } else {
-            items(history, key = { it.id }) { entry ->
-                HistoryRowCard(entry = entry)
-            }
-        }
-    }
-
-    if (showClearConfirm) {
-        AlertDialog(
-            onDismissRequest = { showClearConfirm = false },
-            title = { Text("Clear Execution History?") },
-            text = { Text("Remove all persisted execution logs from DataStore?") },
-            confirmButton = {
-                Button(onClick = {
-                    onClearHistory()
-                    showClearConfirm = false
-                }) {
-                    Text("Clear")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearConfirm = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-}
-
-@Composable
-private fun StageScopeScreen(
-    title: String,
-    stageLabel: String,
-    summary: String
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp)
-    ) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = SlateSurface),
-            border = BorderStroke(1.dp, SlateOutline),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = stageLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineMedium
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = summary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary
                 )
             }
         }

@@ -5,6 +5,7 @@ import com.macroflow.core.model.AutomationBehavior
 import com.macroflow.core.model.AutomationProfile
 import com.macroflow.core.model.AutomationSchedule
 import com.macroflow.core.model.IntervalUnit
+import com.macroflow.core.model.SubmissionMethod
 import com.macroflow.core.model.TargetApplication
 
 data class ProfileDraft(
@@ -26,6 +27,9 @@ data class ProfileDraft(
     val isEnabled: Boolean = true,
     val pasteAutomatically: Boolean = true,
     val pressEnterAfterPaste: Boolean = true,
+    val submissionMethod: SubmissionMethod = SubmissionMethod.SEND_BUTTON_OR_ENTER,
+    val preserveExistingText: Boolean = true,
+    val activateTargetAppBeforeEntry: Boolean = true,
     val repeatAutomatically: Boolean = true,
     val pauseBetweenInput: String = "0",
     val stopWhenTargetUnreachable: Boolean = true
@@ -50,6 +54,9 @@ data class ProfileDraft(
             isEnabled = profile.isEnabled,
             pasteAutomatically = profile.behavior.pasteAutomatically,
             pressEnterAfterPaste = profile.behavior.pressEnterAfterPaste,
+            submissionMethod = profile.behavior.submissionMethod,
+            preserveExistingText = profile.behavior.preserveExistingText,
+            activateTargetAppBeforeEntry = profile.behavior.activateTargetAppBeforeEntry,
             repeatAutomatically = profile.behavior.repeatAutomatically,
             pauseBetweenInput = profile.behavior.pauseBetweenExecutionsSeconds.toString(),
             stopWhenTargetUnreachable = profile.behavior.stopWhenTargetUnreachable
@@ -130,6 +137,14 @@ object ProfileValidator {
         }
 
         val safeRepeat = (repeatInterval ?: 1L).coerceAtLeast(1L)
+        val effectiveSubmissionMethod = if (!draft.pressEnterAfterPaste) {
+            SubmissionMethod.PASTE_ONLY
+        } else if (draft.submissionMethod == SubmissionMethod.PASTE_ONLY) {
+            SubmissionMethod.SEND_BUTTON_OR_ENTER
+        } else {
+            draft.submissionMethod
+        }
+
         val profile = AutomationProfile(
             id = draft.existingId ?: generatedId,
             name = draft.name.trim(),
@@ -150,11 +165,14 @@ object ProfileValidator {
                     endMinute = (endMin ?: 0).coerceIn(0, 59)
                 )
             ),
-            autoSubmit = draft.pressEnterAfterPaste,
+            autoSubmit = draft.pressEnterAfterPaste && effectiveSubmissionMethod != SubmissionMethod.PASTE_ONLY,
             isEnabled = draft.isEnabled,
             behavior = AutomationBehavior(
                 pasteAutomatically = draft.pasteAutomatically,
                 pressEnterAfterPaste = draft.pressEnterAfterPaste,
+                submissionMethod = effectiveSubmissionMethod,
+                preserveExistingText = draft.preserveExistingText,
+                activateTargetAppBeforeEntry = draft.activateTargetAppBeforeEntry,
                 repeatAutomatically = draft.repeatAutomatically,
                 pauseBetweenExecutionsSeconds = pauseBetween ?: 0,
                 stopWhenTargetUnreachable = draft.stopWhenTargetUnreachable

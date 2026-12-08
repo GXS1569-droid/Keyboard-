@@ -47,10 +47,12 @@ class AutomationSchedulerEngineTest {
         override val runtimeState: Flow<RuntimeAutomationState> = runtimeFlow
         override val executionHistory: Flow<List<AutomationExecution>> = historyFlow
         override val accessibilityDisclosureAccepted: Flow<Boolean> = disclosureFlow
+        override val historyRetentionLimit: Flow<Int> = MutableStateFlow(100)
 
         override suspend fun currentRuntimeState(): RuntimeAutomationState = runtimeFlow.value
         override suspend fun currentProfiles(): List<AutomationProfile> = profilesFlow.value
         override suspend fun setAccessibilityDisclosureAccepted(accepted: Boolean) { disclosureFlow.value = accepted }
+        override suspend fun setHistoryRetentionLimit(limit: Int) {}
         override suspend fun saveProfile(profile: AutomationProfile) { profilesFlow.value = profilesFlow.value + profile }
         override suspend fun updateProfile(profile: AutomationProfile) {
             profilesFlow.value = profilesFlow.value.map { if (it.id == profile.id) profile else it }
@@ -278,5 +280,59 @@ class AutomationSchedulerEngineTest {
         advanceTimeBy(10_000L)
         runCurrent()
         assertEquals(1, executions)
+    }
+
+    @Test
+    fun uncertainSubmission_setsConfirmationPromptAndTracksCounters() = runTest {
+        val profile = testProfile(initialSec = 2L, repeatSec = 5L, maxReps = 5)
+        val repo = InMemoryRepository(listOf(profile))
+        val time = VirtualClockTimeProvider(testScheduler)
+        var shouldFailUncertain = true
+
+        val engine = AutomationSchedulerEngine(
+            repository = repo,
+            executor = object : AutomationExecutor {
+                override suspend fun execute(request: ExecutionRequest): ExecutionResult {
+                    return if (shouldFailUncertain) {
+                        ExecutionResult.Failure(
+                            outcome = ExecutionOutcome.UNCERTAIN_SUBMISSION,
+                            errorMessage = "Window transitioned before confirmation",
+                            uncertain = true,
+                            insertionResult = com.macroflow.core.model.InsertionResult.SET_TEXT_VERIFIED,
+                            submissionResult = com.macroflow.core.model.SubmissionResult.UNCERTAIN
+                        )
+                    } else {
+                        ExecutionResult.Success(
+                            message = "Inserted and submitted",
+                            insertionResult = com.macroflow.core.model.InsertionResult.SET_TEXT_VERIFIED,
+                            submissionResult = com.macroflow.core.model.SubmissionResult.SEND_BUTTON_ACTIVATED
+                        )
+                    }
+                }
+            },
+            timeProvider = time,
+            scope = backgroundScope
+        )
+
+        engine.start(profile)
+        advanceTimeBy(2_000L)
+        runCurrent()
+
+        val stateAfterFailure = repo.currentRuntimeState()
+        assertEquals(AutomationStatus.ERROR, stateAfterFailure.status)
+        assertEquals(1, stateAfterFailure.failedExecutionsCount)
+        assertEquals(0, stateAfterFailure.successfulExecutionsCount)
+        assertTrue(stateAfterFailure.pendingRecoveryConfirmationReason != null)
+
+        // Confirm recovery and allow next scheduled execution to succeed
+        shouldFailUncertain = false
+        assertTrue(engine.confirmRecoveryAndResume())
+        advanceTimeBy(5_000L)
+        runCurrent()
+
+        val stateAfterSuccess = repo.currentRuntimeState()
+        assertEquals(AutomationStatus.RUNNING, stateAfterSuccess.status)
+        assertEquals(1, stateAfterSuccess.successfulExecutionsCount)
+        assertEquals(null, stateAfterSuccess.pendingRecoveryConfirmationReason)
     }
 }

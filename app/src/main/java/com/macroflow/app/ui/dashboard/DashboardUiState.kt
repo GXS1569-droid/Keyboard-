@@ -1,10 +1,12 @@
 package com.macroflow.app.ui.dashboard
 
 import com.macroflow.core.model.AutomationExecution
+import com.macroflow.core.model.AutomationHealthStatus
 import com.macroflow.core.model.AutomationProfile
 import com.macroflow.core.model.AutomationStatus
 import com.macroflow.core.model.RuntimeAutomationState
 import com.macroflow.core.model.SystemPermissionSnapshot
+import com.macroflow.core.datastore.DataStoreAutomationRepository
 
 data class DashboardUiState(
     val isLoading: Boolean = true,
@@ -13,10 +15,15 @@ data class DashboardUiState(
     val runtimeState: RuntimeAutomationState = RuntimeAutomationState(),
     val countdownLabel: String = "Next Execution",
     val countdownFormatted: String = "--:--:--",
+    val nextExecutionClockText: String? = null,
     val remainingRepetitionsLabel: String = "--",
     val lastExecutionSummary: String? = null,
+    val lastSuccessfulTimeFormatted: String? = null,
+    val healthStatus: AutomationHealthStatus = AutomationHealthStatus.STANDBY,
+    val schedulerServiceActive: Boolean = false,
     val recentHistory: List<AutomationExecution> = emptyList(),
     val allHistory: List<AutomationExecution> = emptyList(),
+    val historyRetentionLimit: Int = DataStoreAutomationRepository.DEFAULT_RETENTION_LIMIT,
     val permissionSnapshot: SystemPermissionSnapshot = SystemPermissionSnapshot(
         isTargetAppInstalled = false,
         isAccessibilityServiceEnabled = false,

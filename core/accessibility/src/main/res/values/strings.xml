@@ -1,0 +1,3 @@
+<resources>
+    <string name="macroflow_accessibility_description">MacroFlow uses AccessibilityService only with your permission to verify your selected target app (such as ChatGPT) is in the foreground, locate its message input field, and focus it for scheduled text entry. No unrelated screen content is collected or uploaded.</string>
+</resources>

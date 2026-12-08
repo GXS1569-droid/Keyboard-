@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="macroflow_ime_name">MacroFlow Keyboard</string>
+    <string name="macroflow_ime_subtype_en">English (US) – MacroFlow</string>
+</resources>

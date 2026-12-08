@@ -647,17 +647,54 @@ private fun ProfileEditorView(
                     Text("Automation Behavior", style = MaterialTheme.typography.titleMedium)
 
                     ToggleRow(
+                        label = "Activate Target App Automatically",
+                        subtitle = "Launch/bring the selected target app to foreground before entry",
+                        checked = draft.activateTargetAppBeforeEntry,
+                        onCheckedChange = { c -> onUpdateDraft { it.copy(activateTargetAppBeforeEntry = c) } }
+                    )
+                    ToggleRow(
                         label = "Paste Text Automatically",
                         subtitle = "Insert configured text into the focused input field",
                         checked = draft.pasteAutomatically,
                         onCheckedChange = { c -> onUpdateDraft { it.copy(pasteAutomatically = c) } }
                     )
                     ToggleRow(
-                        label = "Press Enter / Send After Pasting",
-                        subtitle = "Automatically submit the message after text insertion",
+                        label = "Preserve Existing Text",
+                        subtitle = "Append configured text without overwriting existing composer text",
+                        checked = draft.preserveExistingText,
+                        onCheckedChange = { c -> onUpdateDraft { it.copy(preserveExistingText = c) } }
+                    )
+                    ToggleRow(
+                        label = "Submit After Insertion",
+                        subtitle = "Automatically press Send or Enter after inserting text",
                         checked = draft.pressEnterAfterPaste,
                         onCheckedChange = { c -> onUpdateDraft { it.copy(pressEnterAfterPaste = c) } }
                     )
+
+                    if (draft.pressEnterAfterPaste) {
+                        Text(
+                            text = "Submission Method",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            com.macroflow.core.model.SubmissionMethod.entries
+                                .filter { it != com.macroflow.core.model.SubmissionMethod.PASTE_ONLY }
+                                .forEach { method ->
+                                    FilterChip(
+                                        selected = draft.submissionMethod == method,
+                                        onClick = { onUpdateDraft { it.copy(submissionMethod = method) } },
+                                        label = { Text(method.label, maxLines = 1) }
+                                    )
+                                }
+                        }
+                    }
+
                     ToggleRow(
                         label = "Repeat Automatically",
                         subtitle = "Continue schedule after the initial execution",

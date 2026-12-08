@@ -2,6 +2,8 @@ package com.macroflow.core.automation
 
 import com.macroflow.core.model.AutomationProfile
 import com.macroflow.core.model.ExecutionOutcome
+import com.macroflow.core.model.InsertionResult
+import com.macroflow.core.model.SubmissionResult
 
 data class ExecutionRequest(
     val executionId: String,
@@ -11,29 +13,37 @@ data class ExecutionRequest(
 )
 
 sealed interface ExecutionResult {
-    data class Success(val message: String) : ExecutionResult
+    data class Success(
+        val message: String,
+        val insertionResult: InsertionResult = InsertionResult.NOT_REQUESTED,
+        val submissionResult: SubmissionResult = SubmissionResult.NOT_REQUESTED
+    ) : ExecutionResult
 
     data class Failure(
         val outcome: ExecutionOutcome,
         val errorMessage: String,
-        val uncertain: Boolean = false
+        val uncertain: Boolean = false,
+        val insertionResult: InsertionResult = InsertionResult.NOT_REQUESTED,
+        val submissionResult: SubmissionResult = SubmissionResult.NOT_REQUESTED,
+        val failureReason: String = errorMessage
     ) : ExecutionResult
 
-    data class Cancelled(val reason: String) : ExecutionResult
+    data class Cancelled(
+        val reason: String,
+        val insertionResult: InsertionResult = InsertionResult.NOT_REQUESTED,
+        val submissionResult: SubmissionResult = SubmissionResult.NOT_REQUESTED
+    ) : ExecutionResult
 }
 
 /**
  * Execution boundary invoked by AutomationSchedulerEngine when a scheduled deadline fires.
- * Stage 3 keeps UI automation decoupled behind this interface; Stages 4-5 provide the
- * AccessibilityService implementation.
  */
 interface AutomationExecutor {
     suspend fun execute(request: ExecutionRequest): ExecutionResult
 }
 
 /**
- * Honest Stage 3 executor: validates target readiness without touching another app's UI
- * and reports that Stage 4-5 Accessibility integration is not yet active.
+ * Fallback/test executor when Accessibility automation is not wired.
  */
 class Stage3PendingExecutor(
     private val isTargetAvailable: (String) -> Boolean
@@ -48,7 +58,7 @@ class Stage3PendingExecutor(
         }
         return ExecutionResult.Failure(
             outcome = ExecutionOutcome.STAGE_PENDING,
-            errorMessage = "Schedule fired at repetition #${request.repetitionNumber}. Accessibility text-field dispatch for ${request.profile.targetApplication.displayName} is implemented in Stages 4–5.",
+            errorMessage = "Schedule fired at repetition #${request.repetitionNumber}. Accessibility text-field dispatch for ${request.profile.targetApplication.displayName} is not active.",
             uncertain = false
         )
     }

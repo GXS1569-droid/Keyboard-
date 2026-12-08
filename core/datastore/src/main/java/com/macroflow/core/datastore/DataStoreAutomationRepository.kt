@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.macroflow.core.model.AutomationBehavior
@@ -15,7 +16,6 @@ import com.macroflow.core.model.AutomationSchedule
 import com.macroflow.core.model.AutomationStatus
 import com.macroflow.core.model.CHATGPT_PACKAGE_NAME
 import com.macroflow.core.model.DEFAULT_CHATGPT_PROFILE_ID
-import com.macroflow.core.model.ExecutionOutcome
 import com.macroflow.core.model.IntervalUnit
 import com.macroflow.core.model.RuntimeAutomationState
 import com.macroflow.core.model.TargetApplication
@@ -26,7 +26,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.UUID
 
-private val Context.macroFlowDataStore: DataStore<Preferences> by preferencesDataStore(
+internal val Context.macroFlowDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "macroflow_preferences"
 )
 
@@ -35,11 +35,13 @@ interface AutomationRepository {
     val runtimeState: Flow<RuntimeAutomationState>
     val executionHistory: Flow<List<AutomationExecution>>
     val accessibilityDisclosureAccepted: Flow<Boolean>
+    val historyRetentionLimit: Flow<Int>
 
     suspend fun currentRuntimeState(): RuntimeAutomationState
     suspend fun currentProfiles(): List<AutomationProfile>
 
     suspend fun setAccessibilityDisclosureAccepted(accepted: Boolean)
+    suspend fun setHistoryRetentionLimit(limit: Int)
     suspend fun saveProfile(profile: AutomationProfile)
     suspend fun updateProfile(profile: AutomationProfile)
     suspend fun duplicateProfile(profileId: String): AutomationProfile?
@@ -68,6 +70,7 @@ class DataStoreAutomationRepository(
         val PROFILES_INITIALIZED = booleanPreferencesKey("profiles_initialized")
         val RUNTIME_STATE_JSON = stringPreferencesKey("runtime_state_json")
         val HISTORY_JSON = stringPreferencesKey("history_json")
+        val HISTORY_RETENTION_LIMIT = intPreferencesKey("history_retention_limit")
         val DISCLOSURE_ACCEPTED = booleanPreferencesKey("accessibility_disclosure_accepted")
     }
 
@@ -148,6 +151,10 @@ class DataStoreAutomationRepository(
         prefs[Keys.DISCLOSURE_ACCEPTED] ?: false
     }
 
+    override val historyRetentionLimit: Flow<Int> = context.macroFlowDataStore.data.map { prefs ->
+        (prefs[Keys.HISTORY_RETENTION_LIMIT] ?: DEFAULT_RETENTION_LIMIT).coerceIn(10, 500)
+    }
+
     override suspend fun currentRuntimeState(): RuntimeAutomationState = runtimeState.first()
 
     override suspend fun currentProfiles(): List<AutomationProfile> = profiles.first()
@@ -155,6 +162,19 @@ class DataStoreAutomationRepository(
     override suspend fun setAccessibilityDisclosureAccepted(accepted: Boolean) {
         context.macroFlowDataStore.edit { prefs ->
             prefs[Keys.DISCLOSURE_ACCEPTED] = accepted
+        }
+    }
+
+    override suspend fun setHistoryRetentionLimit(limit: Int) {
+        val clamped = limit.coerceIn(10, 500)
+        context.macroFlowDataStore.edit { prefs ->
+            prefs[Keys.HISTORY_RETENTION_LIMIT] = clamped
+            val existing = prefs[Keys.HISTORY_JSON]?.let {
+                runCatching { json.decodeFromString<List<AutomationExecution>>(it) }.getOrDefault(emptyList())
+            } ?: emptyList()
+            if (existing.size > clamped) {
+                prefs[Keys.HISTORY_JSON] = json.encodeToString(existing.take(clamped))
+            }
         }
     }
 
@@ -286,10 +306,17 @@ class DataStoreAutomationRepository(
     }
 
     private fun appendLogInEdit(prefs: MutablePreferences, entry: AutomationExecution) {
+        val limit = (prefs[Keys.HISTORY_RETENTION_LIMIT] ?: DEFAULT_RETENTION_LIMIT).coerceIn(10, 500)
         val existing = prefs[Keys.HISTORY_JSON]?.let {
             runCatching { json.decodeFromString<List<AutomationExecution>>(it) }.getOrDefault(emptyList())
         } ?: emptyList()
-        val updated = (listOf(entry) + existing).take(50)
+        // Idempotent by execution ID: replace existing entry with same ID or prepend
+        val deduplicated = existing.filterNot { it.id == entry.id }
+        val updated = (listOf(entry) + deduplicated).take(limit)
         prefs[Keys.HISTORY_JSON] = json.encodeToString(updated)
+    }
+
+    companion object {
+        const val DEFAULT_RETENTION_LIMIT = 100
     }
 }

@@ -4,10 +4,13 @@ import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.macroflow.core.accessibility.AccessibilityServiceRegistry
 import com.macroflow.core.automation.AutomationSchedulerContract
 import com.macroflow.core.automation.ScheduleCalculator
 import com.macroflow.core.datastore.AutomationRepository
+import com.macroflow.core.datastore.DataStoreAutomationRepository
 import com.macroflow.core.model.AutomationExecution
+import com.macroflow.core.model.AutomationHealthStatus
 import com.macroflow.core.model.AutomationProfile
 import com.macroflow.core.model.AutomationStatus
 import com.macroflow.core.model.CHATGPT_PACKAGE_NAME
@@ -24,6 +27,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
@@ -47,13 +52,23 @@ class DashboardViewModel(
         }
     }
 
-    private val dialogAndErrorFlow = combine(
+    private val livePermissionsFlow = combine(
         permissionSnapshotFlow,
+        AccessibilityServiceRegistry.isConnectedFlow
+    ) { snapshot, registryConnected ->
+        snapshot.copy(
+            isAccessibilityServiceEnabled = snapshot.isAccessibilityServiceEnabled || registryConnected
+        )
+    }
+
+    private val dialogAndErrorFlow = combine(
+        livePermissionsFlow,
         showStartDialogFlow,
         showDisclosureDialogFlow,
-        bannerErrorFlow
-    ) { perms, startDialog, disclosureDialog, error ->
-        Quad(perms, startDialog, disclosureDialog, error)
+        bannerErrorFlow,
+        repository.historyRetentionLimit
+    ) { perms, startDialog, disclosureDialog, error, retention ->
+        UiMeta(perms, startDialog, disclosureDialog, error, retention)
     }
 
     val uiState: StateFlow<DashboardUiState> = combine(
@@ -71,8 +86,7 @@ class DashboardViewModel(
         val history = values[2] as List<AutomationExecution>
         val disclosureAccepted = values[3] as Boolean
         val sample = values[4] as ClockSample
-        @Suppress("UNCHECKED_CAST")
-        val uiFlags = values[5] as Quad<SystemPermissionSnapshot, Boolean, Boolean, String?>
+        val meta = values[5] as UiMeta
 
         val selected = profiles.firstOrNull { it.id == runtime.selectedProfileId }
             ?: profiles.firstOrNull()
@@ -97,6 +111,12 @@ class DashboardViewModel(
             else -> "--:--:--"
         }
 
+        val nextClockText = if (runtime.status == AutomationStatus.RUNNING) {
+            runtime.nextExecutionEpochMs?.let { formatClock(it) }
+        } else {
+            null
+        }
+
         val remainingRepsText = when {
             selected == null -> "--"
             selected.schedule.maxRepetitions == null -> "Unlimited"
@@ -109,6 +129,16 @@ class DashboardViewModel(
             }
         }
 
+        val healthStatus = when {
+            runtime.status == AutomationStatus.ERROR || runtime.pendingRecoveryConfirmationReason != null ->
+                AutomationHealthStatus.ERROR
+            !meta.perms.isAccessibilityServiceEnabled || !meta.perms.isTargetAppInstalled ->
+                AutomationHealthStatus.ATTENTION_NEEDED
+            runtime.status == AutomationStatus.RUNNING || runtime.status == AutomationStatus.PAUSED ->
+                AutomationHealthStatus.HEALTHY
+            else -> AutomationHealthStatus.STANDBY
+        }
+
         DashboardUiState(
             isLoading = false,
             profiles = profiles,
@@ -116,15 +146,20 @@ class DashboardViewModel(
             runtimeState = runtime,
             countdownLabel = countdownLabel,
             countdownFormatted = countdownText,
+            nextExecutionClockText = nextClockText,
             remainingRepetitionsLabel = remainingRepsText,
             lastExecutionSummary = runtime.lastExecutionResultSummary,
+            lastSuccessfulTimeFormatted = runtime.lastSuccessfulEpochMs?.let { formatClock(it) },
+            healthStatus = healthStatus,
+            schedulerServiceActive = runtime.status == AutomationStatus.RUNNING || runtime.status == AutomationStatus.PAUSED,
             recentHistory = history.take(8),
             allHistory = history,
-            permissionSnapshot = uiFlags.first,
+            historyRetentionLimit = meta.retentionLimit,
+            permissionSnapshot = meta.perms,
             accessibilityDisclosureAccepted = disclosureAccepted,
-            showStartConfirmationDialog = uiFlags.second,
-            showAccessibilityDisclosureDialog = uiFlags.third,
-            bannerErrorMessage = uiFlags.fourth ?: runtime.lastError
+            showStartConfirmationDialog = meta.startDialog,
+            showAccessibilityDisclosureDialog = meta.disclosureDialog,
+            bannerErrorMessage = meta.error ?: runtime.lastError
         )
     }.catch { throwable ->
         emit(
@@ -171,6 +206,12 @@ class DashboardViewModel(
         }
     }
 
+    fun setHistoryRetentionLimit(limit: Int) {
+        viewModelScope.launch {
+            repository.setHistoryRetentionLimit(limit)
+        }
+    }
+
     fun onStartClicked() {
         refreshSystemPermissions()
         val state = uiState.value
@@ -192,8 +233,10 @@ class DashboardViewModel(
                         profileId = profile.id,
                         profileName = profile.name,
                         targetPackageName = profile.targetApplication.packageName,
+                        targetAppName = profile.targetApplication.displayName,
                         outcome = ExecutionOutcome.TARGET_UNAVAILABLE,
-                        message = "Start blocked: ${profile.targetApplication.displayName} is not installed."
+                        message = "Start blocked: ${profile.targetApplication.displayName} is not installed.",
+                        failureReason = "Target app not installed"
                     )
                 )
             }
@@ -206,7 +249,7 @@ class DashboardViewModel(
         }
 
         if (!state.permissionSnapshot.isAccessibilityServiceEnabled) {
-            bannerErrorFlow.value = "Accessibility permission is disabled. Enable MacroFlow in Android Accessibility Settings before live text dispatch (Stage 4+)."
+            bannerErrorFlow.value = "Accessibility permission is disabled. Enable MacroFlow in Android Accessibility Settings before live automation."
             viewModelScope.launch {
                 repository.appendHistory(
                     AutomationExecution(
@@ -215,8 +258,10 @@ class DashboardViewModel(
                         profileId = profile.id,
                         profileName = profile.name,
                         targetPackageName = profile.targetApplication.packageName,
+                        targetAppName = profile.targetApplication.displayName,
                         outcome = ExecutionOutcome.PERMISSION_MISSING,
-                        message = "Accessibility permission required before starting live automation."
+                        message = "Accessibility permission required before starting live automation.",
+                        failureReason = "Accessibility service disabled"
                     )
                 )
             }
@@ -244,6 +289,18 @@ class DashboardViewModel(
         showStartDialogFlow.value = false
         viewModelScope.launch {
             scheduler.startAutomation(profile)
+        }
+    }
+
+    fun confirmRecoveryResume() {
+        viewModelScope.launch {
+            scheduler.confirmRecoveryAndResume()
+        }
+    }
+
+    fun dismissRecoveryReset() {
+        viewModelScope.launch {
+            scheduler.dismissRecoveryAndReset()
         }
     }
 
@@ -281,13 +338,19 @@ class DashboardViewModel(
         return String.format(Locale.US, "%02d:%02d:%02d", hours, minutes, seconds)
     }
 
+    private fun formatClock(epochMs: Long): String {
+        val fmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+        return fmt.format(Date(epochMs))
+    }
+
     private data class ClockSample(val wallMs: Long, val elapsedMs: Long)
 
-    private data class Quad<A, B, C, D>(
-        val first: A,
-        val second: B,
-        val third: C,
-        val fourth: D
+    private data class UiMeta(
+        val perms: SystemPermissionSnapshot,
+        val startDialog: Boolean,
+        val disclosureDialog: Boolean,
+        val error: String?,
+        val retentionLimit: Int = DataStoreAutomationRepository.DEFAULT_RETENTION_LIMIT
     )
 
     companion object {
